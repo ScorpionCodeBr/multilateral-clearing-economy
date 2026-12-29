@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Computerized Economy &amp; The Multilateral Obligation Clearinghouse</title>
+  <meta name="description" content="Trilingual monograph (EN / PT-BR / ES) and interactive reference clearing engine connecting tokenized banking solvency, smart-contract retail consignment, and multilateral cross-netting of trade bills, checks, promissory notes, and precatórios.">
+  <meta name="author" content="ScorpionCodeBr">
+  <meta property="og:title" content="The Computerized Economy &amp; The Multilateral Obligation Clearinghouse">
+  <meta property="og:description" content="Tokenized banking solvency, smart-contract consignment, and proportional multilateral clearing of trade bills, checks, promissory notes, and public receivables.">
+  <meta property="og:type" content="article">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="progress-bar" id="reading-progress" aria-hidden="true"></div>
+
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="masthead-brand" id="masthead-brand" href="#top">Public Policy &amp; Financial Systems Monograph</a>
+      <div class="masthead-toolbar">
+        <div class="lang-switcher" role="group" aria-label="Language selector">
+          <button type="button" class="lang-btn active" id="lang-en" data-lang="en" aria-pressed="true">EN · English</button>
+          <button type="button" class="lang-btn" id="lang-pt" data-lang="pt" aria-pressed="false">PT · Português</button>
+          <button type="button" class="lang-btn" id="lang-es" data-lang="es" aria-pressed="false">ES · Español</button>
+        </div>
+        <div class="utility-controls" role="group" aria-label="Reading controls">
+          <button type="button" class="control-btn" id="font-decrease" aria-label="Decrease font size">A−</button>
+          <button type="button" class="control-btn" id="font-increase" aria-label="Increase font size">A+</button>
+          <button type="button" class="control-btn" id="toggle-theme">Night mode</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="page" id="top">
+    <article>
+      <header class="article-header">
+        <p class="kicker" id="art-kicker">Monetary Architecture &amp; Graph-Theoretic Debt Compression</p>
+        <h1 id="art-title">The Computerized Economy and the Multilateral Obligation Clearinghouse</h1>
+        <p class="standfirst" id="art-standfirst">
+          Why digitizing bank balance sheets, commercial receivables, and retail consignment unlocks real-time public solvency—and delivers, as a direct mathematical corollary, a multilateral clearinghouse capable of extinguishing deadlocked trade bills, checks, promissory notes, and judicial public debt.
+        </p>
+        <div class="byline">
+          <span><span id="byline-author-prefix">By</span> <strong>ScorpionCodeBr</strong></span>
+          <span aria-hidden="true">·</span>
+          <time datetime="2026-12-29" id="byline-date">December 29, 2026</time>
+          <span aria-hidden="true">·</span>
+          <span id="byline-read">14 min read · Full Trilingual Edition</span>
+        </div>
+      </header>
+
+      <div class="toc-grid">
+        <div class="abstract-box">
+          <h2 id="abstract-title">Core Thesis</h2>
+          <p id="abstract-body"></p>
+        </div>
+        <nav class="toc-box" aria-label="Table of contents">
+          <h2 id="toc-title">Monograph Structure</h2>
+          <ol id="toc-list"></ol>
+        </nav>
+      </div>
+
+      <div class="essay">
+        <!-- Sections I – IV rendered dynamically in EN (default), PT-BR, or ES -->
+        <div id="essay-head-sections"></div>
+
+        <!-- Interactive Live Multilateral Clearing & Haircut Simulator -->
+        <section class="simulator-section" id="sec-simulator" aria-labelledby="sim-title">
+          <div class="sim-header">
+            <div>
+              <span class="kicker" id="sim-kicker">Executable Reference Engine · Integer-Cent Graph Solver</span>
+              <h3 id="sim-title">Interactive Multilateral Clearing &amp; Haircut Simulator</h3>
+              <p id="sim-subtitle"></p>
+            </div>
+          </div>
+
+          <div class="preset-bar" id="preset-bar" role="group" aria-label="Simulation presets"></div>
+
+          <div class="sim-metrics" id="sim-metrics"></div>
+
+          <div class="sim-workspace">
+            <div class="graph-panel">
+              <p class="panel-title" id="graph-panel-title">Obligation &amp; Clearing Topology</p>
+              <svg id="clearing-graph-svg" role="img" aria-label="Directed obligation graph"></svg>
+              <div class="graph-legend">
+                <span><span class="legend-dot" style="background:#256343"></span><span id="legend-cleared">100% Extinguished</span></span>
+                <span><span class="legend-dot" style="background:#965a18"></span><span id="legend-partial">Proportionally Abated</span></span>
+                <span><span class="legend-dot" style="background:#949ca8"></span><span id="legend-untouched">Residual / Excluded</span></span>
+              </div>
+            </div>
+
+            <div class="form-panel">
+              <p class="panel-title" id="form-panel-title">Register Digital Obligation / Receivable</p>
+              <form id="sim-add-form">
+                <div class="sim-form-grid">
+                  <div class="sim-field full">
+                    <label for="inp-type" id="lbl-type">Instrument Type</label>
+                    <select id="inp-type"></select>
+                  </div>
+                  <div class="sim-field">
+                    <label for="inp-debtor" id="lbl-debtor">Debtor (Owes)</label>
+                    <input type="text" id="inp-debtor" value="Maria" maxlength="24" required>
+                  </div>
+                  <div class="sim-field">
+                    <label for="inp-creditor" id="lbl-creditor">Creditor (Receives)</label>
+                    <input type="text" id="inp-creditor" value="Eduardo" maxlength="24" required>
+                  </div>
+                  <div class="sim-field">
+                    <label for="inp-face" id="lbl-face">Face Value ($)</label>
+                    <input type="number" id="inp-face" value="25000" min="1" max="100000000" step="1" required>
+                  </div>
+                  <div class="sim-field">
+                    <label for="inp-haircut" id="lbl-haircut">Market Haircut (%)</label>
+                    <input type="number" id="inp-haircut" value="4.0" min="0" max="95" step="0.5" required>
+                  </div>
+                  <div class="sim-field full">
+                    <label for="inp-max-haircut" id="lbl-max-haircut">Max Holder Ceiling (%)</label>
+                    <input type="number" id="inp-max-haircut" value="5.0" min="0" max="95" step="0.5" required>
+                  </div>
+                </div>
+                <button type="submit" class="sim-add-btn" id="btn-add-title">Register Title &amp; Recompute Clearing</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="table-wrap" id="settlement-table-container"></div>
+          <div class="table-wrap" id="agents-table-container" style="margin-bottom:0"></div>
+        </section>
+
+        <!-- Sections V – VII + References rendered dynamically in EN (default), PT-BR, or ES -->
+        <div id="essay-tail-sections"></div>
+      </div>
+    </article>
+
+    <footer class="colophon">
+      <span id="colophon-left">Published by ScorpionCodeBr · Trilingual Public-Policy &amp; Software Monograph (EN / PT / ES).</span>
+      <span>
+        <a id="colophon-repo" href="https://github.com/ScorpionCodeBr/multilateral-clearing-economy" target="_blank" rel="noopener noreferrer">Source Code &amp; Python Clearing Engine on GitHub</a>
+        ·
+        <a id="colophon-top" href="#top">Back to top ↑</a>
+      </span>
+    </footer>
+  </main>
+
+  <script src="i18n-content.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
