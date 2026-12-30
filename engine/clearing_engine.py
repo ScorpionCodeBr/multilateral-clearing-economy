@@ -176,6 +176,40 @@ def _add_edge(
     graph[v].append(rev)
 
 
+def _find_parent_cycle(
+    parent_node: list[int],
+    parent_edge: list[_ResidualEdge | None],
+    num_nodes: int,
+) -> list[_ResidualEdge] | None:
+    """Detect a negative-cost directed cycle in the parent-pointer graph in O(V)."""
+    state = [0] * num_nodes  # 0=unvisited, 1=visiting, 2=done
+    for start in range(num_nodes):
+        if state[start] != 0:
+            continue
+        curr = start
+        path: list[int] = []
+        while curr != -1 and state[curr] == 0:
+            state[curr] = 1
+            path.append(curr)
+            curr = parent_node[curr]
+        if curr != -1 and state[curr] == 1:
+            cycle_edges: list[_ResidualEdge] = []
+            v = curr
+            while True:
+                edge = parent_edge[v]
+                if edge is None:
+                    break
+                cycle_edges.append(edge)
+                v = parent_node[v]
+                if v == curr:
+                    if sum(e.cost for e in cycle_edges) < 0:
+                        return cycle_edges
+                    break
+        for node in path:
+            state[node] = 2
+    return None
+
+
 def _cancel_negative_cycles(graph: list[list[_ResidualEdge]], num_nodes: int) -> None:
     """Find and saturate negative-cost directed cycles until optimal circulation."""
     while True:
@@ -184,10 +218,10 @@ def _cancel_negative_cycles(graph: list[list[_ResidualEdge]], num_nodes: int) ->
         parent_edge: list[_ResidualEdge | None] = [None] * num_nodes
         in_queue = [True] * num_nodes
         queue = deque(range(num_nodes))
-        updates = [0] * num_nodes
-        cycle_vertex = -1
+        relax_count = 0
+        cycle_edges: list[_ResidualEdge] | None = None
 
-        while queue and cycle_vertex == -1:
+        while queue and cycle_edges is None:
             u = queue.popleft()
             in_queue[u] = False
             for edge in graph[u]:
@@ -198,31 +232,21 @@ def _cancel_negative_cycles(graph: list[list[_ResidualEdge]], num_nodes: int) ->
                     dist[edge.to] = nd
                     parent_node[edge.to] = u
                     parent_edge[edge.to] = edge
-                    updates[edge.to] += 1
-                    if updates[edge.to] >= num_nodes:
-                        cycle_vertex = edge.to
-                        break
+                    relax_count += 1
+                    if relax_count % num_nodes == 0:
+                        cycle_edges = _find_parent_cycle(
+                            parent_node, parent_edge, num_nodes
+                        )
+                        if cycle_edges is not None:
+                            break
                     if not in_queue[edge.to]:
                         queue.append(edge.to)
                         in_queue[edge.to] = True
 
-        if cycle_vertex == -1:
+        if cycle_edges is None:
+            cycle_edges = _find_parent_cycle(parent_node, parent_edge, num_nodes)
+        if cycle_edges is None:
             break
-
-        # Walk back num_nodes steps to guarantee landing inside the negative cycle
-        curr = cycle_vertex
-        for _ in range(num_nodes):
-            curr = parent_node[curr]
-
-        cycle_edges: list[_ResidualEdge] = []
-        v = curr
-        while True:
-            edge = parent_edge[v]
-            assert edge is not None
-            cycle_edges.append(edge)
-            v = parent_node[v]
-            if v == curr:
-                break
 
         bottleneck = min(e.cap for e in cycle_edges)
         for e in cycle_edges:

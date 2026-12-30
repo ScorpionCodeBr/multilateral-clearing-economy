@@ -1,0 +1,40 @@
+# Architectural Bridge: BankProof + Multilateral Obligation Clearinghouse
+
+This document specifies how [**`ScorpionCodeBr/bank-proof`**](https://github.com/ScorpionCodeBr/bank-proof) (cryptographic Merkle-Sum Tree proof of bank solvency and liability completeness) composes with [**`ScorpionCodeBr/multilateral-clearing-economy`**](https://github.com/ScorpionCodeBr/multilateral-clearing-economy) (integer-exact multilateral obligation compression) into a unified, real-time auditable financial infrastructure.
+
+## 1. Why the Two Systems Need Each Other
+
+| Layer | Repository | Guarantee Provided |
+| --- | --- | --- |
+| **Balance-Sheet Solvency & Completeness** | `bank-proof` | Proves that a bank's published liabilities equal the exact sum of every depositor/creditor leaf in a Merkle-Sum Tree (no omitted account, no negative balance, Basel ratios CET1/Leverage/LCR/NSFR verified deterministically). |
+| **Systemic Multilateral Netting** | `multilateral-clearing-economy` | Compresses circular chains of digitized payables and receivables (duplicatas, checks, promissory notes, CDBs, debentures, Treasury LFTs, precatórios, tax liabilities) proportionally in integer cents without cash movement. |
+
+Together, they close the two classic blind spots of paper/opaque finance:
+1. **Individual solvency opacity:** Solved by `bank-proof` snapshots committed on every clearing epoch.
+2. **Systemic liquidity gridlock:** Solved by the clearinghouse's convex minimum-cost circulation engine.
+
+## 2. Epoch Transition Protocol (Pre-Clearing -> Clearing -> Post-Clearing)
+
+At each logical clearing epoch $t$:
+
+1. **Pre-Clearing Commitment (`bank-proof`):**
+   - Each participating institution $B_i$ publishes a signed `Snapshot_pre(t)` containing its Merkle-Sum root `R_pre(t)` over all liabilities (minor units, strictly non-negative `ℕ`) and registered credit titles.
+   - Any depositor, counterparty, or regulator (BCB) can verify inclusion of their claim against `R_pre(t)` in $O(\log N)$ hashes.
+
+2. **Deterministic Multilateral Clearing (`multilateral-clearing-economy`):**
+   - Locked instruments with verified creditor haircut ceilings (`haircut_bps <= max_accepted_haircut_bps`) enter `run_multilateral_clearing(instruments)`.
+   - The engine computes an exact integer-cent settlement vector:
+     - `cleared_present_in_cents == cleared_present_out_cents` for every agent $v$;
+     - `extinguished_face_cents + residual_face_cents == face_value_cents` for every instrument $e$;
+     - `0` additional compression remaining on the residual graph (optimality).
+
+3. **Post-Clearing Solvency Proof (`bank-proof`):**
+   - Each institution $B_i$ publishes `Snapshot_post(t)` with updated Merkle-Sum root `R_post(t)` reflecting only `residual_face_cents` for extinguished/partially abated obligations, plus a public reference to the clearing batch hash `H_batch(t)`.
+   - **Public Audit Invariant:**
+     - `TotalLiabilities(R_pre(t)) - TotalLiabilities(R_post(t)) == ClearedPayablesFace(B_i, t)`
+     - Post-clearing Basel ratios (`CET1`, `Leverage`, `LCR`, `NSFR`) are monotonically improved or preserved whenever circular gross exposures shrink while net equity remains invariant.
+
+## 3. Privacy & Zero-Leakage Properties
+
+- Retail depositors and SMEs verify only their own Merkle-Sum inclusion path and their own extinguished instrument receipts — no participant sees the full liability book of a competitor.
+- The Central Bank (or public verifier) verifies systemic compression, net circulating liquidity, compulsory reserve coverage, and solvency ratios deterministically from signed roots and batch summaries.
