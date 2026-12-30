@@ -10,13 +10,3 @@ updates:
     actions-weekly:
       patterns:
       - '*'
-- package-ecosystem: pip
-  directory: /
-  schedule:
-    interval: weekly
-    day: monday
-  open-pull-requests-limit: 3
-  groups:
-    pip-weekly:
-      patterns:
-      - '*'
