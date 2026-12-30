@@ -113,3 +113,44 @@ def test_validation_rejects_invalid_inputs():
         RegisteredInstrument("SELF", "check", "A", "A", 100)
     with pytest.raises(ClearingValidationError):
         RegisteredInstrument("NEG", "check", "A", "B", -50)
+    with pytest.raises(ClearingValidationError):
+        RegisteredInstrument("BOOL", "check", "A", "B", True)  # type: ignore
+    with pytest.raises(ClearingValidationError):
+        RegisteredInstrument("HC", "check", "A", "B", 100, haircut_bps=True)  # type: ignore
+    with pytest.raises(ClearingValidationError):
+        RegisteredInstrument("HC2", "check", "A", "B", 100, haircut_bps=10_000)
+    with pytest.raises(ClearingValidationError):
+        RegisteredInstrument("EMPTY_ID", "check", "", "B", 100)
+
+
+def test_empty_clearing_batch():
+    report = run_multilateral_clearing([])
+    assert report.total_registered_face_cents == 0
+    assert report.total_eligible_face_cents == 0
+    assert report.total_cleared_present_cents == 0
+    assert report.total_extinguished_face_cents == 0
+    assert report.total_discount_cents == 0
+    assert report.total_residual_face_cents == 0
+    assert report.compression_ratio_bps == 0
+    assert report.settlements == ()
+    assert report.agents == ()
+
+
+def test_duplicate_instrument_id_raises():
+    instruments = [
+        RegisteredInstrument("DUP", "check", "A", "B", 100_00),
+        RegisteredInstrument("DUP", "duplicata", "B", "C", 200_00),
+    ]
+    with pytest.raises(ClearingValidationError, match="duplicate instrument_id"):
+        run_multilateral_clearing(instruments)
+
+
+def test_invalid_tranches_raises():
+    instruments = [
+        RegisteredInstrument("T1", "check", "A", "B", 100_00),
+    ]
+    with pytest.raises(ClearingValidationError, match="tranches must be between"):
+        run_multilateral_clearing(instruments, tranches=0)
+    with pytest.raises(ClearingValidationError, match="tranches must be between"):
+        run_multilateral_clearing(instruments, tranches=101)
+
