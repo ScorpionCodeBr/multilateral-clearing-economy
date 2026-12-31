@@ -162,6 +162,122 @@ def test_residual_graph_is_idempotent_zero_further_compression():
             assert second.total_extinguished_face_cents == 0
 
 
+def _build_adversarial_graph(rng: random.Random, graph_idx: int) -> list[RegisteredInstrument]:
+    """Adversarial shapes the uniform generator rarely produces: dense rings
+    with parallel multiedges, hub-and-spoke stars, two-agent ping-pong,
+    near-total haircuts (9999 bps) at the consent boundary, and face values
+    up to 10^12 cents. Deterministic under the caller's seeded rng.
+    """
+    shape = graph_idx % 5
+    instruments: list[RegisteredInstrument] = []
+
+    def add(e: int, debtor: str, creditor: str, face: int, haircut: int, max_haircut: int) -> None:
+        instruments.append(
+            RegisteredInstrument(
+                instrument_id=f"X{graph_idx}-E{e}",
+                instrument_type=rng.choice(INSTRUMENT_TYPES),
+                debtor=debtor,
+                creditor=creditor,
+                face_value_cents=face,
+                haircut_bps=haircut,
+                max_accepted_haircut_bps=max_haircut,
+            )
+        )
+
+    if shape == 0:  # dense ring with parallel multiedges
+        n = rng.randint(3, 8)
+        agents = [f"R{i}" for i in range(n)]
+        e = 0
+        for i in range(n):
+            for _ in range(rng.randint(1, 4)):
+                add(e, agents[i], agents[(i + 1) % n], rng.randint(1, 10_000) * 100, 0, 0)
+                e += 1
+    elif shape == 1:  # hub-and-spoke with a closing rim
+        n = rng.randint(4, 10)
+        spokes = [f"S{i}" for i in range(n)]
+        e = 0
+        for s in spokes:
+            add(e, "HUB", s, rng.randint(1, 50_000) * 100, 0, 0)
+            e += 1
+            add(e, s, "HUB", rng.randint(1, 50_000) * 100, 0, 0)
+            e += 1
+        for i in range(n):
+            add(e, spokes[i], spokes[(i + 1) % n], rng.randint(1, 20_000) * 100, 0, 0)
+            e += 1
+    elif shape == 2:  # two-agent ping-pong, parallel edges both directions
+        e = 0
+        for _ in range(rng.randint(2, 12)):
+            add(e, "P", "Q", rng.randint(1, 100_000) * 100, 0, 0)
+            e += 1
+            add(e, "Q", "P", rng.randint(1, 100_000) * 100, 0, 0)
+            e += 1
+    elif shape == 3:  # consent-boundary haircuts: 9999 bps, equal-to-ceiling, 1 bp over
+        n = rng.randint(3, 7)
+        agents = [f"B{i}" for i in range(n)]
+        for i in range(n):
+            mode = rng.randint(0, 2)
+            if mode == 0:
+                haircut, ceiling = BPS_SCALE - 1, BPS_SCALE - 1
+            elif mode == 1:
+                haircut = rng.randint(0, BPS_SCALE - 1)
+                ceiling = haircut
+            else:
+                ceiling = rng.randint(0, BPS_SCALE - 2)
+                haircut = ceiling + 1
+            add(i, agents[i], agents[(i + 1) % n], rng.randint(1, 250_000) * 100, haircut, ceiling)
+    else:  # giant faces (up to 10^12 cents) on a small cycle
+        n = rng.randint(3, 6)
+        agents = [f"G{i}" for i in range(n)]
+        for i in range(n):
+            add(i, agents[i], agents[(i + 1) % n], rng.randint(10**9, 10**12), 0, 0)
+    return instruments
+
+
+def test_adversarial_fuzz_invariants_and_independent_recount():
+    """150 adversarial graphs: same invariants as the uniform fuzz, plus an
+    independent recount of per-agent conservation computed in the test from
+    the settlement lines alone (never from the engine's own agent sums).
+    """
+    rng = random.Random(20270101)
+    for g in range(150):
+        instruments = _build_adversarial_graph(rng, g)
+        tranches = rng.choice([1, 3, 7, 20])
+        report = run_multilateral_clearing(instruments, tranches=tranches)
+
+        by_id = {inst.instrument_id: inst for inst in instruments}
+        assert report.total_registered_face_cents == sum(
+            inst.face_value_cents for inst in instruments
+        )
+        assert (
+            report.total_extinguished_face_cents + report.total_residual_face_cents
+            == report.total_registered_face_cents
+        )
+        assert (
+            report.total_cleared_present_cents + report.total_discount_cents
+            == report.total_extinguished_face_cents
+        )
+
+        # Independent recount: rebuild per-agent in/out purely from settlements.
+        pv_in: dict[str, int] = {}
+        pv_out: dict[str, int] = {}
+        for line in report.settlements:
+            inst = by_id[line.instrument_id]
+            _assert_all_int([line.cleared_present_cents, line.extinguished_face_cents])
+            if not inst.is_eligible:
+                assert line.cleared_present_cents == 0
+                assert line.residual_face_cents == inst.face_value_cents
+            pv_out[line.debtor] = pv_out.get(line.debtor, 0) + line.cleared_present_cents
+            pv_in[line.creditor] = pv_in.get(line.creditor, 0) + line.cleared_present_cents
+        for agent in set(pv_in) | set(pv_out):
+            assert pv_in.get(agent, 0) == pv_out.get(agent, 0), (
+                f"independent recount: conservation violated for {agent}"
+            )
+        engine_agents = {a.agent: a for a in report.agents}
+        for agent, total_in in pv_in.items():
+            assert engine_agents[agent].cleared_present_in_cents == total_in
+        assert sum(pv_in.values()) == report.total_cleared_present_cents
+
+
 def test_acyclic_chain_clears_zero():
     """A pure directed path without any return cycle cannot self-clear."""
     instruments = [

@@ -6,7 +6,7 @@ This document specifies how [**`ScorpionCodeBr/bank-proof`**](https://github.com
 
 | Layer | Repository | Guarantee Provided |
 | --- | --- | --- |
-| **Balance-Sheet Solvency & Completeness** | `bank-proof` | Proves that a bank's published liabilities equal the exact sum of every depositor/creditor leaf in a Merkle-Sum Tree (no omitted account, no negative balance, Basel ratios CET1/Leverage/LCR/NSFR verified deterministically). |
+| **Balance-Sheet Solvency & Completeness** | `bank-proof` | Proves that a bank's published liability total equals the exact sum of the depositor/creditor leaves committed in its Merkle-Sum Tree (negative leaves are rejected by construction, so no fake negative balance can offset a real liability; Basel ratios CET1/Leverage/LCR/NSFR are re-checked deterministically against the reported snapshot). The commitment binds the leaf set the bank supplied: an account omitted from that set is exposed when its holder checks inclusion and finds no path — completeness against omission rests on those inclusion checks, exactly as BankProof's own README states. |
 | **Systemic Multilateral Netting** | `multilateral-clearing-economy` | Compresses circular chains of digitized payables and receivables (duplicatas, checks, promissory notes, CDBs, debentures, Treasury LFTs, precatórios, tax liabilities) proportionally in integer cents without cash movement. |
 
 Together, they close the two classic blind spots of paper/opaque finance:
@@ -32,7 +32,7 @@ At each logical clearing epoch $t$:
    - Each institution $B_i$ publishes `Snapshot_post(t)` with updated Merkle-Sum root `R_post(t)` reflecting only `residual_face_cents` for extinguished/partially abated obligations, plus a public reference to the clearing batch hash `H_batch(t)`.
    - **Public Audit Invariant:**
      - `TotalLiabilities(R_pre(t)) - TotalLiabilities(R_post(t)) == ClearedPayablesFace(B_i, t)`
-     - Post-clearing Basel ratios (`CET1`, `Leverage`, `LCR`, `NSFR`) are monotonically improved or preserved whenever circular gross exposures shrink while net equity remains invariant.
+     - Post-clearing ratio behaviour is mechanical only where the formula makes it so: with net equity invariant, shrinking circular gross exposures mechanically improves or preserves the `CET1` ratio (denominator RWA does not grow) and the `Leverage` ratio (denominator total exposure shrinks). `LCR` and `NSFR` are composition-dependent (which instruments cleared, their maturities and run-off factors), so they are **not** asserted monotonic here — they must be re-verified on `Snapshot_post(t)` by the same deterministic checks BankProof applies to any snapshot, and the epoch record carries the re-verified values, not an assumption.
 
 ## 3. Privacy & Zero-Leakage Properties
 
