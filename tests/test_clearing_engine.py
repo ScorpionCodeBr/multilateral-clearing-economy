@@ -154,3 +154,22 @@ def test_invalid_tranches_raises():
     with pytest.raises(ClearingValidationError, match="tranches must be between"):
         run_multilateral_clearing(instruments, tranches=101)
 
+
+
+def test_disconnected_agents_zero_flow():
+    """Agents with no debt cycles or isolated instruments should record zero clearance and zero residual balance errors."""
+    instruments = [
+        RegisteredInstrument("ISO-1", "check", "Isolated_A", "Isolated_B", 50_000_00),
+    ]
+    report = run_multilateral_clearing(instruments)
+    assert report.total_registered_face_cents == 50_000_00
+    assert report.total_cleared_present_cents == 0
+    assert report.total_extinguished_face_cents == 0
+    assert report.total_residual_face_cents == 50_000_00
+    assert report.compression_ratio_bps == 0
+    
+    agents_by_name = {a.agent: a for a in report.agents}
+    assert "Isolated_A" in agents_by_name
+    assert "Isolated_B" in agents_by_name
+    assert agents_by_name["Isolated_A"].cleared_present_in_cents == 0
+    assert agents_by_name["Isolated_B"].cleared_present_out_cents == 0
