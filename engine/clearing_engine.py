@@ -219,6 +219,33 @@ def _find_negative_cycle(
     Marginal costs are static while flows do not change, so parent-pointer
     cycles extracted mid-search carry the same costs the search relaxed on.
     """
+    # Flows do not change during a search, so every marginal cost is static
+    # for its whole duration: price each edge once per direction instead of
+    # recomputing the tranche bisect on every relaxation. The cached values
+    # are exactly what _marginal_cost_slack would return on each call, so
+    # the search trajectory (relaxation order, parents, extracted cycle) is
+    # unchanged — this is a trajectory-identical speed fix only.
+    marginal: list[tuple[tuple[int, int] | None, tuple[int, int] | None]] = [
+        (
+            _marginal_cost_slack(flows[i], caps[i], cums[i], base_reward, -1),
+            _marginal_cost_slack(flows[i], caps[i], cums[i], base_reward, 1),
+        )
+        for i in range(len(flows))
+    ]
+
+    # Same reasoning, one step further: attach each open direction's static
+    # cost to its adjacency entry once, dropping closed directions (the old
+    # loop skipped them with `continue`). Entry order is preserved exactly,
+    # so relaxations happen in the same order with the same costs.
+    priced_adjacency: list[list[tuple[int, int, int, int]]] = []
+    for entries in adjacency:
+        priced: list[tuple[int, int, int, int]] = []
+        for head, idx, sign in entries:
+            mg = marginal[idx][1] if sign > 0 else marginal[idx][0]
+            if mg is not None:
+                priced.append((head, mg[0], idx, sign))
+        priced_adjacency.append(priced)
+
     dist = [0] * num_nodes
     parent_node = [-1] * num_nodes
     parent_edge: list[tuple[int, int] | None] = [None] * num_nodes
@@ -229,7 +256,7 @@ def _find_negative_cycle(
     def cycle_cost(cycle: list[tuple[int, int]]) -> int | None:
         total = 0
         for idx, sign in cycle:
-            mg = _marginal_cost_slack(flows[idx], caps[idx], cums[idx], base_reward, sign)
+            mg = marginal[idx][1] if sign > 0 else marginal[idx][0]
             if mg is None:
                 return None
             total += mg[0]
@@ -238,11 +265,8 @@ def _find_negative_cycle(
     while queue:
         u = queue.popleft()
         in_queue[u] = False
-        for head, idx, sign in adjacency[u]:
-            mg = _marginal_cost_slack(flows[idx], caps[idx], cums[idx], base_reward, sign)
-            if mg is None:
-                continue
-            nd = dist[u] + mg[0]
+        for head, cost, idx, sign in priced_adjacency[u]:
+            nd = dist[u] + cost
             if nd < dist[head]:
                 dist[head] = nd
                 parent_node[head] = u
