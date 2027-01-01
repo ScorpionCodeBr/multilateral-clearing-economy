@@ -35,6 +35,7 @@ Zero floating-point arithmetic is used anywhere in the clearing core.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -151,107 +152,170 @@ class ClearingBatchReport:
     agents: tuple[AgentSummary, ...]
 
 
-class _ResidualEdge:
-    __slots__ = ("cap", "cost", "inst_idx", "rev", "to")
+def _marginal_cost_slack(
+    flow: int, cap: int, cums: list[int], base_reward: int, sign: int
+) -> tuple[int, int] | None:
+    """Marginal tranche cost and slack of one aggregated instrument edge.
 
-    def __init__(self, to: int, rev: int, cap: int, cost: int, inst_idx: int) -> None:
-        self.to = to
-        self.rev = rev
-        self.cap = cap
-        self.cost = cost
-        self.inst_idx = inst_idx
+    sign > 0 describes increasing the cleared flow: the next cent enters the
+    first tranche whose cumulative bound exceeds ``flow`` and may advance up
+    to that bound. sign < 0 describes decreasing it: the last filled cent
+    leaves the tranche that currently holds it and may retreat to that
+    tranche's lower bound. Returns None when the direction is closed
+    (flow already at capacity, or at zero).
+    """
+    if sign > 0:
+        if flow >= cap:
+            return None
+        t = bisect_right(cums, flow)
+        return (-(base_reward - t), cums[t] - flow)
+    if flow <= 0:
+        return None
+    t = bisect_left(cums, flow)
+    prev = cums[t - 1] if t > 0 else 0
+    return (base_reward - t, flow - prev)
 
 
-def _add_edge(
-    graph: list[list[_ResidualEdge]],
-    u: int,
-    v: int,
-    cap: int,
-    cost: int,
-    inst_idx: int,
-) -> None:
-    fwd = _ResidualEdge(v, len(graph[v]), cap, cost, inst_idx)
-    rev = _ResidualEdge(u, len(graph[u]), 0, -cost, -1)
-    graph[u].append(fwd)
-    graph[v].append(rev)
-
-
-def _find_parent_cycle(
+def _extract_parent_cycle(
     parent_node: list[int],
-    parent_edge: list[_ResidualEdge | None],
+    parent_edge: list[tuple[int, int] | None],
+    start: int,
     num_nodes: int,
-) -> list[_ResidualEdge] | None:
-    """Detect a negative-cost directed cycle in the parent-pointer graph in O(V)."""
-    state = [0] * num_nodes  # 0=unvisited, 1=visiting, 2=done
-    for start in range(num_nodes):
-        if state[start] != 0:
-            continue
-        curr = start
-        path: list[int] = []
-        while curr != -1 and state[curr] == 0:
-            state[curr] = 1
-            path.append(curr)
-            curr = parent_node[curr]
-        if curr != -1 and state[curr] == 1:
-            cycle_edges: list[_ResidualEdge] = []
-            v = curr
-            while True:
-                edge = parent_edge[v]
-                if edge is None:
-                    break
-                cycle_edges.append(edge)
-                v = parent_node[v]
-                if v == curr:
-                    if sum(e.cost for e in cycle_edges) < 0:
-                        return cycle_edges
-                    break
-        for node in path:
-            state[node] = 2
+) -> list[tuple[int, int]] | None:
+    """Collect the directed cycle in the parent-pointer graph reachable from
+    ``start`` by walking parent pointers (each entry is (edge_idx, sign) as
+    traversed into its node). Returns None if the walk leaves the graph."""
+    y = start
+    for _ in range(num_nodes):
+        y = parent_node[y]
+        if y == -1:
+            return None
+    cycle: list[tuple[int, int]] = []
+    curr = y
+    while True:
+        entry = parent_edge[curr]
+        if entry is None:
+            return None
+        cycle.append(entry)
+        curr = parent_node[curr]
+        if curr == y:
+            return cycle
+        if curr == -1:
+            return None
+
+
+def _find_negative_cycle(
+    adjacency: list[list[tuple[int, int, int]]],
+    flows: list[int],
+    caps: list[int],
+    cums: list[list[int]],
+    base_reward: int,
+    num_nodes: int,
+) -> list[tuple[int, int]] | None:
+    """SPFA over the aggregated residual graph (marginal tranche costs).
+
+    Returns one negative-cost directed cycle as a list of (edge_idx, sign),
+    or None when no negative cycle exists (the circulation is optimal).
+    Marginal costs are static while flows do not change, so parent-pointer
+    cycles extracted mid-search carry the same costs the search relaxed on.
+    """
+    dist = [0] * num_nodes
+    parent_node = [-1] * num_nodes
+    parent_edge: list[tuple[int, int] | None] = [None] * num_nodes
+    in_queue = [True] * num_nodes
+    queue = deque(range(num_nodes))
+    relax_count = 0
+
+    def cycle_cost(cycle: list[tuple[int, int]]) -> int | None:
+        total = 0
+        for idx, sign in cycle:
+            mg = _marginal_cost_slack(flows[idx], caps[idx], cums[idx], base_reward, sign)
+            if mg is None:
+                return None
+            total += mg[0]
+        return total
+
+    while queue:
+        u = queue.popleft()
+        in_queue[u] = False
+        for head, idx, sign in adjacency[u]:
+            mg = _marginal_cost_slack(flows[idx], caps[idx], cums[idx], base_reward, sign)
+            if mg is None:
+                continue
+            nd = dist[u] + mg[0]
+            if nd < dist[head]:
+                dist[head] = nd
+                parent_node[head] = u
+                parent_edge[head] = (idx, sign)
+                relax_count += 1
+                if relax_count % num_nodes == 0:
+                    cycle = _extract_parent_cycle(parent_node, parent_edge, head, num_nodes)
+                    if cycle is not None:
+                        cost = cycle_cost(cycle)
+                        if cost is not None and cost < 0:
+                            return cycle
+                if not in_queue[head]:
+                    queue.append(head)
+                    in_queue[head] = True
     return None
 
 
-def _cancel_negative_cycles(graph: list[list[_ResidualEdge]], num_nodes: int) -> None:
-    """Find and saturate negative-cost directed cycles until optimal circulation."""
+def _solve_clearing_flows(
+    edges: list[tuple[int, int, int]],
+    num_nodes: int,
+    tranches: int,
+    base_reward: int,
+) -> list[int]:
+    """Aggregated cycle-canceling solver over per-instrument total flows.
+
+    Instead of one residual edge per tranche, each instrument carries a
+    single aggregated state (its total cleared flow); the residual graph is
+    priced by marginal tranche costs. A negative cycle, once found, is
+    pushed repeatedly — recomputing marginal costs at every tranche
+    breakpoint, in O(cycle length) per push — until it stops being negative
+    or one of its edges saturates/empties, instead of restarting a full
+    shortest-path search per saturated tranche edge.
+
+    The optimal objective value (total cleared volume, then total tranche
+    cost) is identical to the previous one-tranche-edge-at-a-time core.
+    Among multiple equal-cost optima the per-instrument distribution may
+    differ: only the tie-break changed (author decision, 2026-12-31).
+    """
+    caps = [cap for (_, _, cap) in edges]
+    cums = [
+        [(cap * (t + 1)) // tranches for t in range(tranches)] for cap in caps
+    ]
+    adjacency: list[list[tuple[int, int, int]]] = [[] for _ in range(num_nodes)]
+    for idx, (u, v, _cap) in enumerate(edges):
+        adjacency[u].append((v, idx, 1))
+        adjacency[v].append((u, idx, -1))
+
+    flows = [0] * len(edges)
     while True:
-        dist = [0] * num_nodes
-        parent_node = [-1] * num_nodes
-        parent_edge: list[_ResidualEdge | None] = [None] * num_nodes
-        in_queue = [True] * num_nodes
-        queue = deque(range(num_nodes))
-        relax_count = 0
-        cycle_edges: list[_ResidualEdge] | None = None
-
-        while queue and cycle_edges is None:
-            u = queue.popleft()
-            in_queue[u] = False
-            for edge in graph[u]:
-                if edge.cap <= 0:
-                    continue
-                nd = dist[u] + edge.cost
-                if nd < dist[edge.to]:
-                    dist[edge.to] = nd
-                    parent_node[edge.to] = u
-                    parent_edge[edge.to] = edge
-                    relax_count += 1
-                    if relax_count % num_nodes == 0:
-                        cycle_edges = _find_parent_cycle(
-                            parent_node, parent_edge, num_nodes
-                        )
-                        if cycle_edges is not None:
-                            break
-                    if not in_queue[edge.to]:
-                        queue.append(edge.to)
-                        in_queue[edge.to] = True
-
-        if cycle_edges is None:
-            cycle_edges = _find_parent_cycle(parent_node, parent_edge, num_nodes)
-        if cycle_edges is None:
-            break
-
-        bottleneck = min(e.cap for e in cycle_edges)
-        for e in cycle_edges:
-            e.cap -= bottleneck
-            graph[e.to][e.rev].cap += bottleneck
+        cycle = _find_negative_cycle(adjacency, flows, caps, cums, base_reward, num_nodes)
+        if cycle is None:
+            return flows
+        # Push along this cycle until it is exhausted: each push advances at
+        # least one edge to its next tranche breakpoint (or to saturation),
+        # and marginal costs along the cycle never decrease as it is pushed,
+        # so this inner loop terminates.
+        while True:
+            total_cost = 0
+            bottleneck: int | None = None
+            closed = False
+            for idx, sign in cycle:
+                mg = _marginal_cost_slack(
+                    flows[idx], caps[idx], cums[idx], base_reward, sign
+                )
+                if mg is None:
+                    closed = True
+                    break
+                total_cost += mg[0]
+                bottleneck = mg[1] if bottleneck is None else min(bottleneck, mg[1])
+            if closed or total_cost >= 0 or not bottleneck:
+                break
+            for idx, sign in cycle:
+                flows[idx] += sign * bottleneck
 
 
 def run_multilateral_clearing(
@@ -287,40 +351,38 @@ def run_multilateral_clearing(
     ordered_agents = sorted(agents_set)
     agent_to_idx = {name: i for i, name in enumerate(ordered_agents)}
     num_nodes = len(ordered_agents)
-    graph: list[list[_ResidualEdge]] = [[] for _ in range(num_nodes)]
 
     # Base reward per cent cleared dominates any tranche penalty across all cycles
     base_reward = (tranches + 5) * max(1, num_nodes + 1)
 
+    # One aggregated solver edge per eligible instrument with positive
+    # capacity. Its capacity is conceptually split into K integer tranches
+    # with strictly diminishing marginal reward -(base_reward - t) to
+    # enforce proportional cross-clearing; the aggregated solver prices the
+    # tranches marginally instead of materializing one edge per tranche.
+    solver_edges: list[tuple[int, int, int]] = []
+    solver_pos: dict[int, int] = {}
     for idx, inst in enumerate(items):
         if not inst.is_eligible:
             continue
         cap = inst.present_clearing_cents
         if cap <= 0:
             continue
-        u = agent_to_idx[inst.debtor]
-        v = agent_to_idx[inst.creditor]
+        solver_pos[idx] = len(solver_edges)
+        solver_edges.append(
+            (agent_to_idx[inst.debtor], agent_to_idx[inst.creditor], cap)
+        )
 
-        # Split capacity into K integer tranches with strictly diminishing
-        # marginal reward -(base_reward - t) to enforce proportional cross-clearing
-        allocated = 0
-        for t in range(tranches):
-            target_cum = (cap * (t + 1)) // tranches
-            chunk = target_cum - allocated
-            if chunk > 0:
-                _add_edge(graph, u, v, chunk, -(base_reward - t), idx)
-                allocated = target_cum
-
-    if num_nodes > 0:
-        _cancel_negative_cycles(graph, num_nodes)
+    flows = (
+        _solve_clearing_flows(solver_edges, num_nodes, tranches, base_reward)
+        if solver_edges and num_nodes > 0
+        else []
+    )
 
     # Aggregate cleared present cents per instrument
     cleared_present = [0] * len(items)
-    for u in range(num_nodes):
-        for edge in graph[u]:
-            if edge.inst_idx >= 0:
-                rev_edge = graph[edge.to][edge.rev]
-                cleared_present[edge.inst_idx] += rev_edge.cap
+    for idx, pos in solver_pos.items():
+        cleared_present[idx] = flows[pos]
 
     settlements: list[InstrumentSettlement] = []
     gross_pay: dict[str, int] = {a: 0 for a in ordered_agents}

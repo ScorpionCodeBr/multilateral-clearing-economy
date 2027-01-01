@@ -103,6 +103,8 @@ To guarantee **proportional cross-abatement** across competing counterparties $X
 2. **Strict Convexity (Proportionality):** Among maximum-volume solutions, the solver equalizes fractional abatement $x_e / W_e$ pro-rata across competing obligations;
 3. **Integrality Theorem:** Because all capacities and costs are integers and the node-arc incidence matrix is totally unimodular, the optimal clearing vector $x^*$ is guaranteed to be exact integer cents.
 
+**Implementation note — tie-breaking among equal-cost optima (2026-12-31):** The optimal objective value (total cleared volume first, then total tranche cost) is unique, but the optimal clearing vector need not be: several per-instrument distributions can attain the same optimum. The reference engine's aggregated cycle-canceling core, adopted on 2026-12-31 with the project author's approval, may select a different equal-cost optimum than the previous one-tranche-edge-at-a-time core on some graphs (~20% of a 407-graph equivalence corpus; totals and optimal cost identical in 407/407, named cases and site presets exact). Total cleared volume, optimal cost, conservation, and consent ceilings are unchanged — only the tie-break among equally optimal distributions can differ.
+
 ### Premise 4 — Strict Conservation of Present Clearing Value
 At the end of every batch run, before any settlement instruction is emitted, the engine verifies the **Zero-Imbalance Conservation Invariant** at every single vertex $v \in V$:
 
